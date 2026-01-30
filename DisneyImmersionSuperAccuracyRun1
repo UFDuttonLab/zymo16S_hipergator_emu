@@ -1,0 +1,54 @@
+#!/bin/bash
+
+#SBATCH --job-name=dorado_basecall
+#SBATCH --account=duttonc
+#SBATCH --qos=duttonc
+#SBATCH --partition=hpg-turin
+#SBATCH --gpus=1
+#SBATCH --cpus-per-task=16
+#SBATCH --mem=24G
+#SBATCH --time=4:00:00
+#SBATCH --output=dorado_basecall_%A_%a.log
+#SBATCH --mail-type=END,FAIL
+#SBATCH --mail-user=duttonc@ufl.edu
+
+# UPDATE ARRAY: Set to (number of .pod5 files - 1)
+# Count files with: ls *.pod5 | wc -l
+# The %2 runs 2 tasks concurrently (one per GPU)
+#SBATCH --array=0-68%2
+
+set -euo pipefail
+
+cd /blue/duttonc/duttonc/Disney2026Run1
+
+OUTPUT_DIR="superaccuracy"
+MODEL_PATH="/blue/duttonc/shared_resources/dorado/dorado_basecalling_models/dna_r10.4.1_e8.2_400bps_sup@v5.0.0"
+
+mkdir -p "$OUTPUT_DIR"
+
+pod5_files=( *.pod5 )
+
+POD5_FILE="${pod5_files[$SLURM_ARRAY_TASK_ID]}"
+OUT_NAME="${OUTPUT_DIR}/$(basename "$POD5_FILE" .pod5)_sup.fastq"
+
+echo "Task ID: $SLURM_ARRAY_TASK_ID"
+echo "Processing: $POD5_FILE"
+echo "Output: $OUT_NAME"
+
+# Skip if output already exists and is non-empty
+if [[ -s "$OUT_NAME" ]]; then
+    echo "Output exists and is non-empty, skipping: $OUT_NAME"
+    exit 0
+fi
+
+module load cuda/12.9.1
+module load dorado
+
+dorado basecaller \
+    --device cuda:all \
+    "$MODEL_PATH" \
+    "$POD5_FILE" \
+    --no-trim \
+    --emit-fastq > "$OUT_NAME"
+
+echo "Completed: $POD5_FILE"
